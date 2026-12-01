@@ -95,6 +95,14 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .sync{font-size:12px;font-weight:400;color:var(--mute);padding:3px 9px;border-radius:999px;background:var(--bg);white-space:nowrap}
 .sync.bad{color:#fff;background:#d32f2f}
 .sync.ok{color:#fff;background:#2e7d32}
+.clu span{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:rgba(255,79,0,.82);color:#fff;font:600 11px Geist,system-ui,sans-serif;border:2px solid rgba(255,255,255,.9);box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer}
+#setup{position:fixed;inset:0;z-index:5000;background:var(--bg);display:grid;place-items:center;padding:16px;overflow:auto}
+#setup .card{background:var(--card);border-radius:16px;padding:24px;max-width:560px;box-shadow:0 10px 30px rgba(0,0,0,.12);display:grid;gap:12px}
+#setup h2{margin:0;font-size:22px}
+#setup p,#setup li{font-size:15px;line-height:1.6}
+#setup ol{margin:0;padding-left:20px}
+#setupWhy{color:#d32f2f;font-weight:500}
+#setup code{font-family:"Geist Mono",ui-monospace,monospace;font-size:13px;background:var(--bg);padding:1px 5px;border-radius:5px}
 .mig{background:color-mix(in srgb,#2e7d32 10%,var(--card))}
 .mig p{margin:0;font-size:14px}
 .sync[hidden]{display:none}
@@ -198,6 +206,18 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
   </div>
  </form>
 </dialog>
+<div id="setup" hidden>
+ <div class="card">
+  <h2>Connect the OSP database</h2>
+  <p id="setupWhy"></p>
+  <p>This app keeps all cables and assets in your Supabase database, so it stays fast with 100,000+ items. To connect:</p>
+  <ol>
+   <li>Open <code>config.js</code> (in the same folder as <code>index.html</code>).</li>
+   <li>Paste your <b>Project URL</b> and <b>publishable key</b> from Supabase → your project → green <b>Connect</b> button.</li>
+   <li>Save, upload <code>config.js</code> next to <code>index.html</code> (GitHub / Vercel), then refresh this page.</li>
+  </ol>
+ </div>
+</div>
 <dialog id="login">
  <form id="lform">
   <h2>Sign in</h2>
@@ -256,10 +276,10 @@ const SUPABASE_ANON_KEY=String(CFG.key||'').trim();
 const CFG_OK=/^https:\/\/[\w.-]+$/.test(SUPABASE_URL)&&SUPABASE_ANON_KEY.length>20&&!/PASTE_/.test(SUPABASE_ANON_KEY);
 let DB=null;try{if(CFG_OK&&window.supabase)DB=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY)}catch(e){console.error(e)}
 const MINZ=14;          // database mode: load assets at this zoom or closer
-const VIEW_LIMIT=8000;  // most items loaded for one map view
+const VIEW_LIMIT=3000;  // most items loaded for one map view (street level)
 const LIST_MAX=400;     // most rows drawn in the side list
 const BIG=3000;         // browser mode: above this many items, draw only the visible area
-let items=[];if(!DB)try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+let items=[];
 let session=null,snap=new Map(),queue=Promise.resolve(),dbStats=null,viewNote='',searchOn=false,loadSeq=0,pendingReload=false;
 
 /* Convert between app items and database rows */
@@ -324,6 +344,34 @@ function save(){
 function setSync(t,bad){const el=$('#sync');if(!t&&DB)t=session?'Database':'Database · not signed in';el.textContent=t;el.classList.toggle('bad',!!bad);el.classList.toggle('ok',!bad&&/^Database|^Saved$/.test(t));el.hidden=!t}
 async function loadStats(){if(!DB||!session)return;const {data,error}=await DB.rpc('osp_stats');if(!error){dbStats=data;drawList()}}
 let viewAbort=null;
+/* Call the database with retry; drops the answer if the map moved meanwhile */
+async function rpcRetry(fn,args,seq){
+ let r;
+ for(let a=0;a<4;a++){
+  viewAbort=new AbortController();
+  r=await DB.rpc(fn,args).abortSignal(viewAbort.signal);
+  if(seq!==loadSeq)return null;
+  if(!r.error||!transient(r))return r;
+  setSync(`Retrying… (${a+1})`);await sleep(800*2**a);if(seq!==loadSeq)return null;
+ }
+ return r;
+}
+/* Zoomed-out overview, built by the database: counts per area + simplified cable routes */
+let ovL=null;const ov=()=>ovL||(ovL=L.layerGroup().addTo(map));   // created on first use (map exists by then)
+function drawOverview(o){
+ ov().clearLayers();
+ for(const [type,status,g] of o.lines||[]){
+  if(!Array.isArray(g)||g.length<2)continue;const t=LT[type]||LT['Other cable'];
+  L.polyline(g.map(c=>[c[1],c[0]]),{color:status==='Damaged'?'#d32f2f':t.c,weight:2.5,opacity:status==='Removed'?.2:.75,dashArray:t.d,interactive:false}).addTo(ov());
+ }
+ for(const [x,y,n,type] of o.clusters||[]){
+  if(n===1){L.circleMarker([y,x],{radius:5,color:'#fff',weight:1.5,fillColor:(PT[type]||PT.Other).c,fillOpacity:1,interactive:false}).addTo(ov());continue}
+  const sz=n<10?22:n<100?26:n<1000?32:38,lbl=n<1000?n:(n/1000).toFixed(n<10000?1:0)+'k';
+  L.marker([y,x],{icon:L.divIcon({className:'clu',html:`<span>${lbl}</span>`,iconSize:[sz,sz]}),title:`${n.toLocaleString()} assets here. Click to zoom in`,keyboard:false})
+   .on('click',()=>map.setView([y,x],Math.min(Math.max(map.getZoom()+3,11),MINZ)))
+   .addTo(ov());
+ }
+}
 async function loadView(){
  if(!DB){if(items.length>BIG)draw();return}   // browser mode: just redraw the visible area
  if(!session||searchOn)return;
@@ -331,16 +379,22 @@ async function loadView(){
  const seq=++loadSeq;
  viewAbort?.abort();          // cancel the previous map request when you keep panning
  await queue.catch(()=>{});if(seq!==loadSeq)return;
- if(map.getZoom()<MINZ){setItems([]);viewNote=`Zoom in closer to load assets${dbStats?` (${dbStats.total.toLocaleString()} items in the database)`:''}. Or search by ID above.`;setSync('');draw();return}
- const b=map.getBounds().pad(.2);setSync('Loading…');
- let data,error;
- for(let a=0;a<4;a++){
-  viewAbort=new AbortController();
-  const r=await DB.rpc('osp_bbox',{minx:b.getWest(),miny:b.getSouth(),maxx:b.getEast(),maxy:b.getNorth(),lim:VIEW_LIMIT}).abortSignal(viewAbort.signal);
-  if(seq!==loadSeq)return;
-  ({data,error}=r);if(!error||!transient(r))break;
-  setSync(`Retrying… (${a+1})`);await sleep(800*2**a);if(seq!==loadSeq)return;
+ if(map.getZoom()<MINZ){
+  setItems([]);
+  const ob=map.getBounds().pad(.1),vb=map.getBounds(),cell=Math.max((vb.getEast()-vb.getWest())*64/Math.max(map.getSize().x,200),1e-5);   // about one bubble per 64 px
+  setSync('Loading overview…');
+  const r=await rpcRetry('osp_overview',{minx:ob.getWest(),miny:ob.getSouth(),maxx:ob.getEast(),maxy:ob.getNorth(),cell,max_lines:4000},seq);
+  if(!r)return;
+  if(r.error){setSync('Overview failed',true);ov().clearLayers();return toast('Could not load the overview: '+r.error.message+(/osp_overview/.test(r.error.message)?'. Run supabase-setup.sql again.':''),8000)}
+  drawOverview(r.data||{});
+  viewNote=`Overview: numbers show how many assets are in each area. Zoom in to street level (or click a number) to see and edit items. Or search by ID above.`;
+  setSync('');draw();return;
  }
+ ov().clearLayers();
+ const b=map.getBounds().pad(.2);setSync('Loading…');
+ const r=await rpcRetry('osp_bbox',{minx:b.getWest(),miny:b.getSouth(),maxx:b.getEast(),maxy:b.getNorth(),lim:VIEW_LIMIT},seq);
+ if(!r)return;
+ const {data,error}=r;
  if(error){setSync('Load failed',true);return toast('Could not load: '+error.message+'. Move the map to try again.')}
  setItems(data.map(fromRow));
  viewNote=data.length>=VIEW_LIMIT?`only the first ${VIEW_LIMIT.toLocaleString()} here, zoom in for all`:'';
@@ -463,7 +517,7 @@ async function dbSearch(){
  const q=$('#q').value.trim();
  if(q.length<2){if(searchOn){searchOn=false;loadView()}else draw();return}
  if(!session)return;
- searchOn=true;const seq=++loadSeq;setSync('Searching…');await queue.catch(()=>{});
+ searchOn=true;ov().clearLayers();const seq=++loadSeq;setSync('Searching…');await queue.catch(()=>{});
  const {data,error}=await DB.rpc('osp_search',{q,lim:500});
  if(seq!==loadSeq)return;
  if(error){setSync('Search failed',true);return toast('Search failed: '+error.message)}
@@ -905,16 +959,9 @@ $('#bMig').onclick=async()=>{
 
 if(DB)startDB();
 else{
- setSync('Loading…');
- idb.get('items').then(v=>{if(Array.isArray(v))items=v;else if(items.length)saveNow()},()=>toast('Browser storage is not available. Data will not be kept.'))
-  .finally(()=>{
-   draw();if(items.length&&!savedView)$('#bFit').click();
-   /* Say clearly why the database is not used */
-   if(!window.OSP_CONFIG)setSync('Browser only · config.js not found',true);
-   else if(!CFG_OK)setSync('Browser only · URL or key not filled in config.js',true);
-   else if(!window.supabase)setSync('Browser only · database library did not load',true);
-   else setSync(items.length?'Saved in this browser':'Browser only');
-  });
+ /* Database not connected: show how to fix it (no browser-only storage for big data) */
+ $('#setupWhy').textContent=!window.OSP_CONFIG?'config.js was not found next to index.html.':!CFG_OK?'config.js is there, but the URL or key is not filled in correctly.':'The database library did not load. Check the internet connection and refresh.';
+ $('#setup').hidden=false;setSync('Not connected',true);
 }
 }
 </script>

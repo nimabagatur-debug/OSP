@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OSP Field Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm field tool for OSP engineers, precise and quick
+   IDEA: a surveyor's instrument: live map plus an asset register
+   PICTURE: the map itself, full height, assets as lettered tags
+   COLOUR and TYPE: aluminium, black, orange pointer; Geist
+   LAYOUT: map left, register right; stacked on phones */
+:root{--bg:#e9eaec;--card:#fff;--ink:#141517;--mute:#5f6368;--line:#d5d7db;--acc:#ff4f00}
+@media (prefers-color-scheme:dark){:root{--bg:#141517;--card:#1d1f22;--ink:#eceef1;--mute:#9aa0a6;--line:#30333a}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:15px/1.45 Geist,system-ui,sans-serif;background:var(--bg);color:var(--ink);display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:13px}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:17px;font-weight:600;margin:0 auto 0 0;display:flex;align-items:center;gap:8px}
+h1 i{width:12px;height:12px;border-radius:3px;background:var(--acc);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 25%,transparent)}
+button,.btn{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--mute)}
+button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button.pri{background:var(--ink);color:var(--card);border-color:var(--ink)}
+button.danger{color:#d32f2f}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
+.mapwrap{position:relative;min-height:0}
+#map{position:absolute;inset:0;background:#dfe3e6}
+.float{position:absolute;z-index:1000;left:50%;transform:translateX(-50%);top:12px;background:var(--ink);color:var(--card);padding:8px 14px;border-radius:999px;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;box-shadow:0 4px 14px rgba(0,0,0,.25);max-width:calc(100% - 24px)}
+.float button{min-height:30px;padding:0 10px;font-size:13px;background:transparent;color:inherit;border-color:rgba(255,255,255,.35)}
+.float button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+.float[hidden]{display:none}
+aside{background:var(--card);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.sec{padding:12px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.gps{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#gps{font-size:13px;color:var(--mute)}
+#gps b{color:var(--ink)}
+.row{display:flex;gap:8px}
+input,select,textarea{font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.row select{font-size:14px}
+#stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#stats div{background:var(--bg);border-radius:10px;padding:8px 10px}
+#stats b{display:block;font-size:20px;font-weight:600;line-height:1.1;white-space:nowrap}
+#stats small{font-size:12px;color:var(--mute)}
+#count{font-size:12px;color:var(--mute)}
+#list{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
+#list li{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+#list li:hover{background:var(--bg)}
+#list li b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#list small{color:var(--mute);font-size:12px;display:block}
+#list li.empty{cursor:default;color:var(--mute);display:block;line-height:1.6}
+#list li.empty button{margin-top:8px}
+.sw{flex:none;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;font:600 10px Geist,sans-serif}
+.sw.ln{height:6px;border-radius:3px}
+.foot{padding:10px 12px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px}
+.foot button{min-height:36px;padding:0 10px;font-size:13px}
+.pin span{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--c);color:#fff;font:600 10px Geist,sans-serif;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.45)}
+.pin.st-planned span,.pin.st-construction span{opacity:.6;border-style:dashed}
+.pin.st-damaged span{box-shadow:0 0 0 3px #d32f2f,0 1px 5px rgba(0,0,0,.45)}
+.pin.st-removed span{opacity:.3}
+.pin.sel span{box-shadow:0 0 0 4px #ff4f00,0 1px 5px rgba(0,0,0,.45);opacity:1}
+.ck{width:20px;height:20px;flex:none;margin:0;accent-color:var(--acc);cursor:pointer}
+#list li.picked{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.cntrow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cntrow label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);cursor:pointer}
+.bulk{background:color-mix(in srgb,var(--acc) 8%,var(--card))}
+.bulk[hidden]{display:none}
+.bulk .row{flex-wrap:wrap}
+.bulk .row select{flex:1 1 140px}
+.bulk button{min-height:36px;font-size:13px;padding:0 10px}
+.leaflet-popup-content{font:14px/1.45 Geist,system-ui,sans-serif;color:#141517;margin:12px 14px;min-width:200px}
+.leaflet-popup-content p{margin:6px 0}
+.pc{font-size:12px;color:#5f6368;margin-bottom:4px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px}
+.kv span:nth-child(odd){color:#5f6368}
+.pa{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.pa button,.pa .btn{min-height:32px;padding:0 10px;font-size:13px;background:#fff;color:#141517;border-color:#d5d7db}
+dialog{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);background:var(--card);color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog form{padding:18px;display:grid;gap:12px}
+dialog h2{margin:0;font-size:18px;font-weight:600}
+label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two[hidden],#fLen[hidden]{display:none}
+.acts{display:flex;gap:8px;justify-content:flex-end}
+.acts #fDel{margin-right:auto}
+#dms,#fLen{font-size:12px;color:var(--mute);margin-top:-6px}
+.sync{font-size:12px;font-weight:400;color:var(--mute);padding:3px 9px;border-radius:999px;background:var(--bg);white-space:nowrap}
+.sync.bad{color:#fff;background:#d32f2f}
+.sync[hidden]{display:none}
+.lnote{margin:0;color:var(--mute);font-size:14px}
+.err{color:#d32f2f;font-size:13px;min-height:1em}
+.pbox{padding:18px;display:grid;gap:12px}
+.pbox h2{margin:0;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.bar{height:10px;border-radius:999px;background:var(--bg);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#prog.fail .bar i{background:#d32f2f}
+#prog.fail #pTxt{color:#d32f2f;font-weight:500}
+#prog.fail .lnote{display:none}
+#pErr{margin:0;max-height:220px;overflow:auto;background:var(--bg);border-radius:10px;padding:10px;font:12px/1.5 "Geist Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#pErr[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;z-index:3000;transition:.25s;pointer-events:none;font-size:14px}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media (max-width:760px){
+ main{grid-template-columns:1fr;grid-template-rows:55vh minmax(0,1fr)}
+ aside{border-left:0;border-top:1px solid var(--line)}
+ header button .lbl{display:none}
+ h1{font-size:15px}
+}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+ <h1><i></i>OSP Field Map <span id="sync" class="sync" hidden></span></h1>
+ <button id="bLocate" title="Show my GPS location">◎ <span class="lbl">My location</span></button>
+ <button id="bAdd" title="Tap the map to place an asset">＋ <span class="lbl">Asset</span></button>
+ <button id="bDraw" title="Draw a cable or conduit route">〰 <span class="lbl">Cable route</span></button>
+ <button id="bMeasure" title="Measure distance">⟷ <span class="lbl">Measure</span></button>
+ <button id="bUser" hidden>⎋ <span class="lbl">Log out</span></button>
+</header>
+<main>
+ <div class="mapwrap">
+  <div id="map"></div>
+  <div class="float" id="hint" hidden>Tap the map to place an asset <button id="hintX">Cancel</button></div>
+  <div class="float" id="drawBar" hidden><span id="dTxt">Tap the map or assets to trace the route</span><button id="dGps">＋ GPS</button><button id="dUndo">Undo</button><button id="dX">Cancel</button><button id="dOk" class="go">Finish</button></div>
+  <div class="float" id="meas" hidden><span id="mTxt">Tap points to measure</span><button id="mUndo">Undo</button><button id="mClr">Done</button></div>
+ </div>
+ <aside>
+  <div class="sec">
+   <div class="gps"><div id="gps">GPS off. Tap “My location”.</div><button id="bHere" class="pri" disabled>Asset here</button></div>
+  </div>
+  <div class="sec">
+   <div id="stats"></div>
+   <input id="q" type="search" placeholder="Search ID, note, owner…">
+   <div class="row"><select id="fType"></select><select id="fStat"></select></div>
+   <div class="cntrow"><div id="count"></div><label><input type="checkbox" id="ckAll" class="ck"> Select all shown</label></div>
+  </div>
+  <div class="sec bulk" id="bulk" hidden>
+   <b id="bN"></b>
+   <div class="row"><select id="bT" aria-label="New type"></select><select id="bS" aria-label="New status"></select></div>
+   <div class="row"><button id="bApply" class="pri">Apply</button><button id="bJoin" title="Connect selected points, in file order, into one cable route">Join points → route</button><button id="bDelSel" class="danger">Delete</button><button id="bNone">Clear</button></div>
+  </div>
+  <ul id="list"></ul>
+  <div class="foot">
+   <button id="bCoord">＋ By coordinates</button>
+   <button id="bFit">Fit all</button>
+   <button id="bImp">Import</button>
+   <button data-exp="geojson">GeoJSON</button>
+   <button data-exp="kml">KML</button>
+   <button data-exp="csv">CSV</button>
+   <button data-exp="gps" class="pri">All GPS points</button>
+   <button id="bClear" class="danger">Clear all</button>
+   <input id="fileIn" type="file" accept=".geojson,.json,.csv,.kml,.kmz" hidden>
+  </div>
+ </aside>
+</main>
+
+<dialog id="dlg">
+ <form id="frm">
+  <h2 id="fTitle">New asset</h2>
+  <label>ID / name<input id="fName" required maxlength="80"></label>
+  <div class="two">
+   <label>Type<select id="fT"></select></label>
+   <label>Status<select id="fS"></select></label>
+  </div>
+  <div class="two" id="ptCoords">
+   <label>Latitude<input id="fLat" class="mono" inputmode="decimal" placeholder="47.918600"></label>
+   <label>Longitude<input id="fLng" class="mono" inputmode="decimal" placeholder="106.917700"></label>
+  </div>
+  <div id="dms" class="mono"></div>
+  <div id="fLen" class="mono"></div>
+  <div class="two">
+   <label id="fFibL">Fiber count<input id="fFib" inputmode="numeric" placeholder="e.g. 48"></label>
+   <label>Install date<input id="fDate" type="date"></label>
+  </div>
+  <label>Owner / contractor<input id="fOwn" maxlength="80"></label>
+  <label>Note<textarea id="fNote" rows="3" maxlength="600"></textarea></label>
+  <div class="acts">
+   <button type="button" id="fDel" class="danger">Delete</button>
+   <button type="button" id="fCancel">Cancel</button>
+   <button type="submit" class="pri">Save</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="login">
+ <form id="lform">
+  <h2>Sign in</h2>
+  <p class="lnote">The OSP database is private. Sign in with the account created in Supabase.</p>
+  <label>Email<input id="lEmail" type="email" required autocomplete="username"></label>
+  <label>Password<input id="lPass" type="password" required autocomplete="current-password"></label>
+  <div id="lErr" class="err" role="alert"></div>
+  <div class="acts"><button type="submit" class="pri" id="lGo">Sign in</button></div>
+ </form>
+</dialog>
+<dialog id="prog">
+ <div class="pbox">
+  <h2 id="pT">Importing…</h2>
+  <div class="bar"><i id="pBar"></i></div>
+  <div id="pTxt"></div>
+  <pre id="pErr" hidden></pre>
+  <p class="lnote">Keep this tab open. You can keep it in the background.</p>
+  <div class="acts"><button type="button" id="pCopy" hidden>Copy details</button><button type="button" id="pX">Cancel</button></div>
+ </div>
+</dialog>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
+<script>
+{
+/* ---------- Catalog ---------- */
+const PT={'Pole':{c:'#8d6e63',l:'P'},'Manhole':{c:'#37474f',l:'MH'},'Handhole':{c:'#78909c',l:'HH'},'Cabinet / FDH':{c:'#1565c0',l:'C'},'Splice closure':{c:'#ef6c00',l:'SP'},'ODF / POP':{c:'#00838f',l:'O'},'Demarc / building entry':{c:'#2e7d32',l:'D'},'Fault':{c:'#d32f2f',l:'!'},'Other':{c:'#607d8b',l:'•'}};
+/* nc = not counted in cable length */
+const LT={'Aerial fiber':{c:'#ef6c00',d:null},'Underground fiber':{c:'#1565c0',d:null},'Drop cable':{c:'#2e7d32',d:'3 6'},'Other cable':{c:'#607d8b',d:'1 5'},'Conduit / duct':{c:'#546e7a',d:'10 6',nc:1},'Trench / route (no cable)':{c:'#8d6e63',d:'12 4 2 4',nc:1},'Building / area outline':{c:'#9e9d24',d:'4 4',nc:1},'GPS track (reference)':{c:'#6d4c41',d:'1 6',nc:1}};
+const isCable=p=>p.kind==='line'&&!(LT[p.type]||{}).nc&&p.status!=='Removed';
+const grp=(label,keys)=>`<optgroup label="${label}">${keys.map(k=>`<option>${k}</option>`).join('')}</optgroup>`;
+const ST={'In service':'service','Planned':'planned','Under construction':'construction','Damaged':'damaged','Removed':'removed'};
+const KEY='osp-field-map.v1';
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f6=n=>(+n).toFixed(6);
+const dms=(v,p,n)=>{const a=Math.abs(v),d=Math.floor(a),mf=(a-d)*60,m=Math.floor(mf),s=((mf-m)*60).toFixed(1);return `${d}°${m}′${s}″${v>=0?p:n}`};
+const fmtD=m=>m<1000?Math.round(m)+' m':m<10000?(m/1000).toFixed(2)+' km':(m/1000).toLocaleString('en-US',{maximumFractionDigits:1})+' km';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const opts=(o,all)=>(all?`<option value="">${all}</option>`:'')+o.map(k=>`<option>${esc(k)}</option>`).join('');
+
+/* =====================================================================
+   DATABASE SETTINGS: Supabase → Project Settings → API
+   Paste your Project URL and the "anon public" key. Leave both empty to
+   keep data only in this browser (small data, single device).
+   ===================================================================== */
+const SUPABASE_URL='';
+const SUPABASE_ANON_KEY='';
+
+const DB=SUPABASE_URL&&SUPABASE_ANON_KEY&&window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
+const MINZ=14;          // database mode: load assets at this zoom or closer
+const VIEW_LIMIT=8000;  // most items loaded for one map view
+const LIST_MAX=400;     // most rows drawn in the side list
+const BIG=3000;         // browser mode: above this many items, draw only the visible area
+let items=[];if(!DB)try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+let session=null,snap=new Map(),queue=Promise.resolve(),dbStats=null,viewNote='',searchOn=false,loadSeq=0,pendingReload=false;
+
+/* Convert between app items and database rows */
+const ewkt=p=>p.kind==='line'?`SRID=4326;LINESTRING(${p.coords.map(c=>c[1]+' '+c[0]).join(',')})`:`SRID=4326;POINT(${p.lng} ${p.lat})`;
+const toRow=p=>({id:p.id,kind:p.kind,name:p.name,type:p.type,status:p.status,fibers:p.fibers||null,installed:p.installed||null,owner:p.owner||null,note:p.note||null,alt:p.kind==='point'&&p.alt!=null&&isFinite(p.alt)?+p.alt:null,geom:ewkt(p),created_at:p.created||new Date().toISOString()});
+function fromRow(r){
+ const g=r.geojson||{},p={id:r.id,created:r.created_at,kind:r.kind,name:r.name||'',type:r.type,status:r.status,fibers:r.fibers||'',installed:r.installed||'',owner:r.owner||'',note:r.note||''};
+ if(r.kind==='line'){const cs=g.type==='MultiLineString'?g.coordinates.flat():g.coordinates||[];p.coords=cs.map(c=>[c[1],c[0]])}
+ else{const c=g.type==='Point'?g.coordinates:[0,0];p.lat=c[1];p.lng=c[0];if(r.alt!=null)p.alt=r.alt}
+ return p;
+}
+/* items = what is loaded now; snap = how it looked when loaded/saved, so save() sends only changes */
+function setItems(list){items=list;snap=new Map(list.map(p=>[p.id,JSON.stringify(p)]))}
+const chunk=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o};
+/* ---- Reliable upload: size-limited batches, 3 at a time, automatic retry ----
+   Network errors / server busy (429, 5xx): wait and retry, up to 6 times (0.6 s → 19 s).
+   Too large / timed out: split the batch in half and try again. */
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const transient=r=>!r.status||r.status===408||r.status===429||r.status>=500||/fetch|network|timeout|57014|ECONN/i.test((r.error?.message||'')+' '+(r.error?.code||''));
+async function sendRows(b,skip,ctl,attempt=0){
+ if(ctl.cancel)throw new Error('Cancelled');
+ const r=await DB.from('osp_items').upsert(b,skip?{ignoreDuplicates:true}:{});
+ if(!r.error)return;
+ if(b.length>1&&(r.status===413||/57014|statement timeout|too large|payload/i.test((r.error.message||'')+' '+(r.error.code||'')))){
+  const h=b.length>>1;await sendRows(b.slice(0,h),skip,ctl);return sendRows(b.slice(h),skip,ctl);
+ }
+ if(transient(r)&&attempt<6){await sleep(600*2**attempt+Math.random()*400);return sendRows(b,skip,ctl,attempt+1)}
+ throw r.error;
+}
+function batchesOf(rows){
+ const out=[];let cur=[],size=0;
+ for(const r of rows){const s=(r.geom?.length||0)+(r.note?.length||0)+300;
+  if(cur.length&&(cur.length>=400||size+s>700000)){out.push(cur);cur=[];size=0}
+  cur.push(r);size+=s}
+ if(cur.length)out.push(cur);return out;
+}
+async function pushRows(rows,del,progress,skipExisting,ctl={cancel:false}){
+ const bs=batchesOf(rows);let i=0,done=0;
+ const lane=async()=>{try{while(i<bs.length&&!ctl.cancel){const b=bs[i++];await sendRows(b,skipExisting,ctl);done+=b.length;progress&&progress(done,rows.length)}}catch(e){ctl.cancel=true;throw e}};
+ await Promise.all(Array.from({length:Math.min(3,bs.length)},lane));
+ if(ctl.cancel&&done<rows.length)throw new Error('Cancelled');
+ for(const c of chunk(del,150))for(let a=0;;a++){const r=await DB.from('osp_items').delete().in('id',c);if(!r.error)break;if(!transient(r)||a>=5)throw r.error;await sleep(600*2**a)}
+}
+/* ---- Browser-only storage: IndexedDB (hundreds of MB) instead of localStorage (5 MB) ---- */
+const idb=(()=>{let p;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('osp-field-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+ const run=(mode,fn)=>open().then(db=>new Promise((res,rej)=>{const tx=db.transaction('kv',mode),q=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(q.result);tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)}));
+ return{get:k=>run('readonly',s=>s.get(k)),set:(k,v)=>run('readwrite',s=>s.put(v,k))}})();
+let saveT;
+function saveNow(){clearTimeout(saveT);return idb.set('items',items).then(()=>{setSync('Saved in this browser');try{localStorage.removeItem(KEY)}catch(e){}},e=>{setSync('Not saved',true);toast('Could not save in this browser: '+(e?.message||e)+'. Export a backup.')})}
+function save(){
+ if(!DB){setSync('Saving…');clearTimeout(saveT);saveT=setTimeout(saveNow,700);return}
+ const cur=new Map(items.map(p=>[p.id,JSON.stringify(p)]));
+ const up=items.filter(p=>snap.get(p.id)!==cur.get(p.id)),del=[...snap.keys()].filter(id=>!cur.has(id));
+ if(!up.length&&!del.length)return;
+ up.forEach(p=>snap.set(p.id,cur.get(p.id)));del.forEach(id=>snap.delete(id));
+ const rows=up.map(toRow);setSync('Saving…');
+ queue=queue.then(()=>pushRows(rows,del)).then(()=>{setSync('Saved');loadStats()},e=>{
+  rows.forEach(r=>snap.delete(r.id));del.forEach(id=>snap.set(id,''));   // retry on next edit
+  setSync('Not saved',true);toast('Save failed: '+(e.message||e)+'. It will retry on your next change.');
+ });
+}
+function setSync(t,bad){const el=$('#sync');el.textContent=t;el.classList.toggle('bad',!!bad);el.hidden=!t}
+async function loadStats(){if(!DB||!session)return;const {data,error}=await DB.rpc('osp_stats');if(!error){dbStats=data;drawList()}}
+let viewAbort=null;
+async function loadView(){
+ if(!DB){if(items.length>BIG)draw();return}   // browser mode: just redraw the visible area
+ if(!session||searchOn)return;
+ if($('#dlg').open||mode==='draw'){pendingReload=true;return}
+ const seq=++loadSeq;
+ viewAbort?.abort();          // cancel the previous map request when you keep panning
+ await queue.catch(()=>{});if(seq!==loadSeq)return;
+ if(map.getZoom()<MINZ){setItems([]);viewNote=`Zoom in closer to load assets${dbStats?` (${dbStats.total.toLocaleString()} items in the database)`:''}. Or search by ID above.`;setSync('');draw();return}
+ const b=map.getBounds().pad(.2);setSync('Loading…');
+ let data,error;
+ for(let a=0;a<4;a++){
+  viewAbort=new AbortController();
+  const r=await DB.rpc('osp_bbox',{minx:b.getWest(),miny:b.getSouth(),maxx:b.getEast(),maxy:b.getNorth(),lim:VIEW_LIMIT}).abortSignal(viewAbort.signal);
+  if(seq!==loadSeq)return;
+  ({data,error}=r);if(!error||!transient(r))break;
+  setSync(`Retrying… (${a+1})`);await sleep(800*2**a);if(seq!==loadSeq)return;
+ }
+ if(error){setSync('Load failed',true);return toast('Could not load: '+error.message+'. Move the map to try again.')}
+ setItems(data.map(fromRow));
+ viewNote=data.length>=VIEW_LIMIT?`only the first ${VIEW_LIMIT.toLocaleString()} here, zoom in for all`:'';
+ setSync('');draw();
+}
+/* Login */
+function updAuth(){
+ $('#bUser').hidden=!session;$('#bUser').title=session?.user?.email||'';
+ if(!session&&!$('#login').open)$('#login').showModal();
+}
+async function startDB(){
+ $('#bClear').hidden=true;setSync('Connecting…');
+ const {data}=await DB.auth.getSession();session=data.session;setSync('');
+ DB.auth.onAuthStateChange((ev,s)=>{const was=!!session;session=s;updAuth();
+  if(s&&!was){loadStats();loadView()}
+  if(!s&&was){setItems([]);dbStats=null;draw()}});
+ updAuth();if(session){await loadStats();loadView()}else draw();
+}
+const sel=new Set();
+let mode='view',me=null,meAccV=0,meDot=null,meAcc=null,watchId=null,lastL=0,editing=null,draft=null,lastPT='Pole',lastLT='Aerial fiber';
+
+const toast=(t,ms)=>{const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),ms||Math.max(2400,Math.min(9000,t.length*70)))};
+
+/* ---------- Map ---------- */
+let savedView=null;try{savedView=JSON.parse(localStorage.getItem(KEY+'.view'))}catch(e){}
+const map=L.map('map',{preferCanvas:true}).setView(savedView?[savedView[0],savedView[1]]:[47.9186,106.9177],savedView?savedView[2]:13);
+let mvT;map.on('moveend',()=>{
+ try{const c=map.getCenter();localStorage.setItem(KEY+'.view',JSON.stringify([c.lat,c.lng,map.getZoom()]))}catch(e){}
+ clearTimeout(mvT);mvT=setTimeout(loadView,350);
+});
+const street=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Tiles © Esri'}).addTo(map);
+/* Optional: CARTO Voyager style. Get a free key at carto.com/basemaps/apikey and paste it below. */
+const CARTO_KEY='';
+const carto=CARTO_KEY&&L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key='+CARTO_KEY,{maxZoom:20,attribution:'© OpenStreetMap contributors © CARTO'});
+const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,referrerPolicy:'strict-origin-when-cross-origin',attribution:'© OpenStreetMap'});
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:19,attribution:'Imagery © Esri'});
+const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap'});
+L.control.layers({Street:street,Satellite:sat,Terrain:topo,'OSM standard (online only)':osm,...(carto?{'CARTO Voyager':carto}:{})},null,{position:'topright'}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+const lineLayer=L.layerGroup().addTo(map),ptLayer=L.layerGroup().addTo(map);
+const shapes={};
+const lenOf=c=>{let d=0;for(let i=1;i<c.length;i++)d+=map.distance(c[i-1],c[i]);return d};
+const lenC=new WeakMap(),lenCached=c=>{let v=lenC.get(c);if(v==null){v=lenOf(c);lenC.set(c,v)}return v};
+const icon=p=>{const t=PT[p.type]||PT.Other;return L.divIcon({className:'pin st-'+(ST[p.status]||'service')+(sel.has(p.id)?' sel':''),html:`<span style="--c:${t.c}">${t.l}</span>`,iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-12]})};
+const lineStyle=p=>{const t=LT[p.type]||LT['Other cable'],s=ST[p.status];return{color:s==='damaged'?'#d32f2f':t.c,weight:p.type==='Drop cable'?3:5,dashArray:t.d,opacity:s==='planned'||s==='construction'?.5:s==='removed'?.25:.9}};
+
+function popHtml(p){
+ const kv=[['Type',p.type],['Status',p.status]];
+ if(p.kind==='line'){kv.push(['Length',fmtD(lenOf(p.coords))],['Vertices',p.coords.length])}
+ else{kv.push(['Coords',`${f6(p.lat)}, ${f6(p.lng)}`],['DMS',`${dms(p.lat,'N','S')} ${dms(p.lng,'E','W')}`]);if(p.alt!=null)kv.push(['Altitude',`${(+p.alt).toFixed(1)} m`])}
+ if(p.fibers)kv.push(['Fibers',p.fibers]);
+ if(p.installed)kv.push(['Installed',p.installed]);
+ if(p.owner)kv.push(['Owner',p.owner]);
+ if(me&&p.kind!=='line')kv.push(['From you',fmtD(map.distance(me,[p.lat,p.lng]))]);
+ const dest=p.kind==='line'?p.coords[0]:[p.lat,p.lng];
+ return `<b>${esc(p.name)}</b><div class="kv">${kv.map(([k,v])=>`<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>${p.note?`<p>${esc(p.note)}</p>`:''}<div class="pa"><button data-act="edit" data-id="${esc(p.id)}">Edit</button><button data-act="sel" data-id="${esc(p.id)}">${sel.has(p.id)?'Unselect':'Select'}</button><button data-act="copy" data-id="${esc(p.id)}">Copy ${p.kind==='line'?'all coords':'coords'}</button><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${dest[0]},${dest[1]}">Directions</a></div>`;
+}
+
+/* Bounding box cache per line, so "is it on screen?" is quick for 100,000 items */
+const bbC=new WeakMap();
+const inView=(p,b)=>{if(p.kind!=='line')return b.contains([p.lat,p.lng]);let bb=bbC.get(p.coords);if(!bb){bb=L.latLngBounds(p.coords);bbC.set(p.coords,bb)}return b.intersects(bb)};
+function visible(){
+ const q=$('#q').value.trim().toLowerCase(),t=$('#fType').value,s=$('#fStat').value;
+ let src=items;
+ /* Browser mode with big data: only the map area (search still looks everywhere) */
+ if(!DB&&items.length>BIG&&!q){
+  if(map.getZoom()<MINZ){viewNote=`Zoom in closer to show assets (${items.length.toLocaleString()} saved). Or search by ID above.`;return[]}
+  const b=map.getBounds().pad(.2);src=items.filter(p=>inView(p,b));
+  viewNote=src.length>VIEW_LIMIT?`only the first ${VIEW_LIMIT.toLocaleString()} here, zoom in for all`:'';
+  if(src.length>VIEW_LIMIT)src=src.slice(0,VIEW_LIMIT);
+ }else if(!DB)viewNote='';
+ return src.filter(p=>(!t||p.type===t)&&(!s||p.status===s)&&(!q||[p.name,p.note,p.owner,p.type].join(' ').toLowerCase().includes(q)))
+  .sort((a,b)=>(b.created||'').localeCompare(a.created||''));
+}
+function draw(){
+ lineLayer.clearLayers();ptLayer.clearLayers();for(const k in shapes)delete shapes[k];
+ const vis=visible(),many=vis.length>1500;
+ for(const p of vis){
+  let s;
+  if(p.kind==='line'){
+   s=L.polyline(p.coords,sel.has(p.id)?{...lineStyle(p),color:'#ff4f00',weight:7,opacity:1}:lineStyle(p)).bindPopup(()=>popHtml(p)).addTo(lineLayer);
+   s.on('click',e=>{if(mode!=='view'){s.closePopup();clickPoint(e.latlng)}});
+  }else if(many){
+   /* Fast canvas dots when there are many assets on screen (not draggable; zoom in to drag) */
+   const on=sel.has(p.id);
+   s=L.circleMarker([p.lat,p.lng],{radius:on?8:6,color:on?'#ff4f00':'#fff',weight:2,fillColor:(PT[p.type]||PT.Other).c,fillOpacity:ST[p.status]==='removed'?.3:1}).bindPopup(()=>popHtml(p)).addTo(ptLayer);
+   s.on('click',e=>{if(mode==='draw'||mode==='measure'){s.closePopup();clickPoint(s.getLatLng())}});
+  }else{
+   s=L.marker([p.lat,p.lng],{icon:icon(p),draggable:true,title:p.name}).bindPopup(()=>popHtml(p)).addTo(ptLayer);
+   s.on('click',e=>{if(mode==='draw'||mode==='measure'){s.closePopup();clickPoint(s.getLatLng())}});
+   s.on('dragend',e=>{const ll=e.target.getLatLng();p.lat=+ll.lat.toFixed(7);p.lng=+ll.lng.toFixed(7);save();drawList();toast(`${p.name} moved`)});
+  }
+  shapes[p.id]=s;
+ }
+ drawList();
+}
+function drawList(){
+ updBulk();
+ const l=visible();
+ let nPts,fib,dmg;
+ if(DB){nPts=dbStats?dbStats.points:0;fib=dbStats?dbStats.cable_m:0;dmg=dbStats?dbStats.damaged:0}
+ else{nPts=items.filter(p=>p.kind!=='line').length;fib=items.filter(isCable).reduce((a,p)=>a+lenCached(p.coords),0);dmg=items.filter(p=>p.status==='Damaged'||p.type==='Fault').length}
+ $('#stats').innerHTML=`<div><b>${nPts.toLocaleString()}</b><small>Assets${DB?' (all)':''}</small></div><div><b>${fmtD(fib)}</b><small>Cable length${DB?' (all)':''}</small></div><div><b style="color:${dmg?'#d32f2f':'inherit'}">${dmg.toLocaleString()}</b><small>Damaged / faults</small></div>`;
+ $('#count').textContent=(DB?(searchOn?`${l.length.toLocaleString()} search results in database`:`${l.length.toLocaleString()} items in view`):`Showing ${l.length} of ${items.length} items`)+(viewNote&&l.length?' · '+viewNote:'')+(l.length>LIST_MAX?` · list shows first ${LIST_MAX}`:'');
+ $('#list').innerHTML=l.length?l.slice(0,LIST_MAX).map(p=>{
+  const isL=p.kind==='line',t=isL?LT[p.type]||LT['Other cable']:PT[p.type]||PT.Other;
+  const sub=isL?`${fmtD(lenOf(p.coords))}${p.fibers?' · '+esc(p.fibers)+'F':''}`:`${f6(p.lat)}, ${f6(p.lng)}${me?' · '+fmtD(map.distance(me,[p.lat,p.lng])):''}`;
+  return `<li data-id="${esc(p.id)}"${sel.has(p.id)?' class="picked"':''}><input type="checkbox" class="ck" aria-label="Select ${esc(p.name)}"${sel.has(p.id)?' checked':''}><span class="sw${isL?' ln':''}" style="background:${t.c}">${isL?'':t.l}</span><div><b>${esc(p.name)}</b><small>${esc(p.type)} · ${esc(p.status)}</small><small class="mono">${sub}</small></div></li>`}).join('')
+  :`<li class="empty">${items.length?(!DB&&viewNote&&!$('#q').value.trim()?viewNote:'Nothing matches your search or filters.'):DB?(viewNote||(searchOn?'No matches in the database.':'No assets in this area yet. Import a KMZ/KML/GeoJSON/CSV, or tap <b>＋ Asset</b>.')):'No assets yet. Tap <b>＋ Asset</b> then the map, or <b>Cable route</b> to trace a cable through poles and closures.<br><button id="bDemo">Load demo data</button>'}</li>`;
+}
+
+/* ---------- Filters ---------- */
+$('#fType').innerHTML=opts([...Object.keys(PT),...Object.keys(LT)],'All types');
+$('#fStat').innerHTML=opts(Object.keys(ST),'All statuses');
+$('#fS').innerHTML=opts(Object.keys(ST));
+['#fType','#fStat'].forEach(s=>$(s).addEventListener('input',draw));
+let qT;$('#q').addEventListener('input',()=>{if(!DB)return draw();clearTimeout(qT);qT=setTimeout(dbSearch,450)});
+/* Database mode: search the whole database, not just the map view */
+async function dbSearch(){
+ const q=$('#q').value.trim();
+ if(q.length<2){if(searchOn){searchOn=false;loadView()}else draw();return}
+ if(!session)return;
+ searchOn=true;const seq=++loadSeq;setSync('Searching…');await queue.catch(()=>{});
+ const {data,error}=await DB.rpc('osp_search',{q,lim:500});
+ if(seq!==loadSeq)return;
+ if(error){setSync('Search failed',true);return toast('Search failed: '+error.message)}
+ setSync('');setItems(data.map(fromRow));viewNote='';draw();
+ if(items.length)map.fitBounds(boundsOf(items),{padding:[40,40],maxZoom:17});
+}
+$('#list').addEventListener('click',e=>{
+ if(e.target.id==='bDemo')return demo();
+ const li=e.target.closest('li[data-id]');if(!li)return;
+ if(e.target.classList.contains('ck')){e.target.checked?sel.add(li.dataset.id):sel.delete(li.dataset.id);draw();return}
+ const p=items.find(x=>x.id===li.dataset.id),s=shapes[p?.id];if(!s)return;
+ if(p.kind==='line')map.flyToBounds(s.getBounds(),{padding:[40,40],maxZoom:18});else map.flyTo([p.lat,p.lng],Math.max(map.getZoom(),17));
+ setTimeout(()=>s.openPopup(),450);
+});
+
+/* ---------- Selection & bulk edit ---------- */
+function updBulk(){
+ const ids=new Set(items.map(p=>p.id));for(const id of [...sel])if(!ids.has(id))sel.delete(id);
+ $('#bulk').hidden=!sel.size;$('#bN').textContent=`${sel.size} selected`;
+ const v=visible();$('#ckAll').checked=v.length>0&&v.every(p=>sel.has(p.id));
+}
+/* Where a line becomes a point: centre of a closed shape, or halfway along an open line */
+function centerOf(c){
+ if(c.length>2&&map.distance(c[0],c[c.length-1])<3){const u=c.slice(0,-1);return[u.reduce((a,x)=>a+x[0],0)/u.length,u.reduce((a,x)=>a+x[1],0)/u.length]}
+ const half=lenOf(c)/2;let acc=0;
+ for(let i=1;i<c.length;i++){const s=map.distance(c[i-1],c[i]);if(acc+s>=half){const f=s?(half-acc)/s:0;return[c[i-1][0]+(c[i][0]-c[i-1][0])*f,c[i-1][1]+(c[i][1]-c[i-1][1])*f]}acc+=s}
+ return c[0];
+}
+function toPoint(p,type){const [la,ln]=centerOf(p.coords);p.kind='point';p.lat=+la.toFixed(7);p.lng=+ln.toFixed(7);delete p.coords;p.type=type}
+$('#bT').innerHTML='<option value="">Keep type</option>'+grp('Line types',Object.keys(LT))+grp('Point asset types',Object.keys(PT));
+$('#bS').innerHTML='<option value="">Keep status</option>'+Object.keys(ST).map(k=>`<option>${k}</option>`).join('');
+$('#ckAll').onchange=e=>{for(const p of visible())e.target.checked?sel.add(p.id):sel.delete(p.id);draw()};
+$('#bNone').onclick=()=>{sel.clear();draw()};
+$('#bApply').onclick=()=>{
+ const t=$('#bT').value,s=$('#bS').value;if(!t&&!s)return toast('Choose a new type or status first');
+ let n=0,skip=0;
+ for(const p of items){if(!sel.has(p.id))continue;
+  if(t){if(PT[t]){if(p.kind==='line')toPoint(p,t);else p.type=t}else if(p.kind==='line')p.type=t;else{skip++;continue}}
+  if(s)p.status=s;n++}
+ $('#bT').value='';$('#bS').value='';$('#fType').value='';sel.clear();save();draw();
+ toast(`Updated ${n} item${n===1?'':'s'}`+(skip?` · ${skip} point${skip===1?'':'s'} skipped (a single point can't become a line; use “Join points → route”)`:''));
+};
+$('#bJoin').onclick=()=>{
+ const ps=items.filter(p=>sel.has(p.id)&&p.kind!=='line');
+ if(ps.length<2)return toast('Select at least 2 points to join');
+ const line={id:uid(),created:new Date().toISOString(),kind:'line',name:nextId('line'),type:'Underground fiber',status:'In service',coords:ps.map(p=>p.alt!=null?[p.lat,p.lng,p.alt]:[p.lat,p.lng]),fibers:'',installed:'',owner:'',note:`Joined from ${ps.length} points`};
+ items.push(line);
+ if(confirm(`Route created from ${ps.length} points (${fmtD(lenOf(line.coords))}). Remove the original ${ps.length} points?`))items=items.filter(p=>!ps.includes(p));
+ sel.clear();save();draw();
+ map.fitBounds(L.latLngBounds(line.coords),{padding:[40,40],maxZoom:18});
+ setTimeout(()=>openForm(line),300);
+};
+$('#bDelSel').onclick=()=>{if(!confirm(`Delete ${sel.size} selected items?`))return;items=items.filter(p=>!sel.has(p.id));sel.clear();save();draw();toast('Deleted')};
+
+/* ---------- Modes ---------- */
+function setMode(m){
+ mode=mode===m?'view':m;
+ $('#bAdd').classList.toggle('on',mode==='add');$('#bDraw').classList.toggle('on',mode==='draw');$('#bMeasure').classList.toggle('on',mode==='measure');
+ $('#hint').hidden=mode!=='add';$('#drawBar').hidden=mode!=='draw';$('#meas').hidden=mode!=='measure';
+ map.getContainer().style.cursor=mode==='view'?'':'crosshair';
+ tmp=[];updTmp();
+ if(mode==='view'&&pendingReload&&!$('#dlg').open){pendingReload=false;loadView()}
+}
+$('#bAdd').onclick=()=>setMode('add');$('#hintX').onclick=()=>setMode('view');
+$('#bDraw').onclick=()=>setMode('draw');$('#dX').onclick=()=>setMode('view');
+$('#bMeasure').onclick=()=>setMode('measure');$('#mClr').onclick=()=>setMode('view');
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mode!=='view'&&!$('#dlg').open)setMode('view')});
+map.on('click',e=>{if(mode==='add'){setMode('view');openForm({kind:'point',lat:e.latlng.lat,lng:e.latlng.lng})}else if(mode!=='view')clickPoint(e.latlng)});
+
+/* Route drawing & measuring share one temp line */
+const tmpLayer=L.layerGroup().addTo(map);let tmp=[];
+function clickPoint(ll){tmp.push(L.latLng(ll.lat,ll.lng));updTmp()}
+function updTmp(){
+ tmpLayer.clearLayers();
+ const txt=mode==='draw'?'#dTxt':'#mTxt';
+ if(tmp.length){
+  L.polyline(tmp,{color:'#ff4f00',weight:4,dashArray:'6 6'}).addTo(tmpLayer);
+  tmp.forEach(p=>L.circleMarker(p,{radius:5,color:'#fff',weight:2,fillColor:'#ff4f00',fillOpacity:1,interactive:false}).addTo(tmpLayer));
+ }
+ if(mode==='view')return;
+ $(txt).textContent=tmp.length<2?(mode==='draw'?'Tap the map or assets to trace the route':'Tap points to measure'):`${fmtD(lenOf(tmp))} · ${tmp.length} points`;
+}
+$('#mUndo').onclick=$('#dUndo').onclick=()=>{tmp.pop();updTmp()};
+$('#dGps').onclick=()=>{if(!me)return toast('Turn on My location first');clickPoint(me);toast(`GPS vertex added (±${Math.round(meAccV)} m)`)};
+$('#dOk').onclick=()=>{if(tmp.length<2)return toast('A route needs at least 2 points');const c=tmp.map(p=>[+p.lat.toFixed(7),+p.lng.toFixed(7)]);setMode('view');openForm({kind:'line',coords:c})};
+
+/* ---------- GPS ---------- */
+function locate(){
+ if(!('geolocation' in navigator))return toast('GPS is not available on this device');
+ if(watchId!==null){if(me)map.flyTo(me,Math.max(map.getZoom(),17));return}
+ $('#gps').textContent='Searching for GPS signal…';$('#bLocate').classList.add('on');
+ watchId=navigator.geolocation.watchPosition(pos=>{
+  const {latitude:la,longitude:lo,accuracy:ac}=pos.coords,first=!me;
+  me=L.latLng(la,lo);meAccV=ac;
+  if(!meDot){meAcc=L.circle(me,{radius:ac,color:'#1a73e8',weight:1,fillOpacity:.12,interactive:false}).addTo(map);meDot=L.circleMarker(me,{radius:7,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).bindTooltip('You are here').addTo(map)}
+  else{meDot.setLatLng(me);meAcc.setLatLng(me).setRadius(ac)}
+  $('#gps').innerHTML=`<b>You</b> <span class="mono">${f6(la)}, ${f6(lo)}</span><br>accuracy ±${Math.round(ac)} m`;
+  $('#bHere').disabled=false;
+  if(first){map.flyTo(me,17);drawList()}else if(Date.now()-lastL>3000){lastL=Date.now();drawList()}
+ },err=>{
+  toast(err.code===1?'Location permission denied. Allow it in browser settings.':'Could not get a GPS position');
+  $('#gps').textContent='GPS off. Tap “My location”.';$('#bLocate').classList.remove('on');
+  navigator.geolocation.clearWatch(watchId);watchId=null;
+ },{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+}
+$('#bLocate').onclick=locate;
+$('#bHere').onclick=()=>me&&openForm({kind:'point',lat:me.lat,lng:me.lng,note:`GPS fix ±${Math.round(meAccV)} m`});
+
+/* ---------- Form ---------- */
+const dlg=$('#dlg');
+function updDms(){const a=parseFloat($('#fLat').value),b=parseFloat($('#fLng').value);$('#dms').textContent=draft?.kind==='line'?'':isFinite(a)&&isFinite(b)?`${dms(a,'N','S')}  ${dms(b,'E','W')}`:''}
+function nextId(kind,type){
+ const pre=kind==='line'?'CBL':(PT[type]?.l||'A').replace(/[^A-Z]/g,'')||'A';
+ const n=items.filter(p=>p.name.startsWith(pre+'-')).length+1;
+ return `${pre}-${String(n).padStart(3,'0')}`;
+}
+function openForm(p){
+ draft=p;editing=p.id?p:null;const isL=p.kind==='line';
+ $('#fTitle').textContent=(editing?'Edit ':'New ')+(isL?'cable route':'asset');
+ $('#fT').innerHTML=isL?grp('Line types',Object.keys(LT))+grp('Convert to point asset',Object.keys(PT)):grp('Asset types',Object.keys(PT));
+ $('#fT').value=p.type||(isL?lastLT:lastPT);
+ $('#fName').value=p.name||nextId(p.kind,$('#fT').value);
+ $('#fS').value=p.status||'In service';
+ $('#ptCoords').hidden=isL;$('#fLen').hidden=!isL;
+ $('#fLen').textContent=isL?`Route length ${fmtD(lenOf(p.coords))} · ${p.coords.length} vertices`:'';
+ $('#fLat').value=isL?'':f6(p.lat);$('#fLng').value=isL?'':f6(p.lng);
+ $('#fFibL').firstChild.textContent=isL?'Fiber count':'Capacity / ports';
+ $('#fFib').value=p.fibers||'';$('#fDate').value=p.installed||'';$('#fOwn').value=p.owner||'';$('#fNote').value=p.note||'';
+ $('#fDel').hidden=!editing;updDms();
+ dlg.showModal();$('#fName').select();
+}
+$('#fT').addEventListener('change',()=>{
+ if(draft.kind==='line')$('#fLen').textContent=PT[$('#fT').value]?'This line will become a single point asset at the centre of its shape.':`Route length ${fmtD(lenOf(draft.coords))} · ${draft.coords.length} vertices`+(LT[$('#fT').value]?.nc?' · not counted as cable':'');if(!editing&&/^[A-Z]+-\d{3}$/.test($('#fName').value))$('#fName').value=nextId(draft.kind,$('#fT').value)});
+$('#fLat').addEventListener('input',e=>{const m=e.target.value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);if(m){$('#fLat').value=m[1];$('#fLng').value=m[2]}updDms()});
+$('#fLng').addEventListener('input',updDms);
+$('#fCancel').onclick=()=>dlg.close();
+$('#fDel').onclick=()=>{if(!editing||!confirm(`Delete “${editing.name}”?`))return;items=items.filter(x=>x!==editing);save();draw();dlg.close();toast('Deleted')};
+$('#frm').addEventListener('submit',e=>{
+ e.preventDefault();
+ const isL=draft.kind==='line';
+ const v={kind:draft.kind,name:$('#fName').value.trim()||'Unnamed',type:$('#fT').value,status:$('#fS').value,fibers:$('#fFib').value.trim(),installed:$('#fDate').value,owner:$('#fOwn').value.trim(),note:$('#fNote').value.trim()};
+ const conv=isL&&!!PT[v.type];
+ if(conv){const [la,ln]=centerOf(draft.coords);v.kind='point';v.lat=+la.toFixed(7);v.lng=+ln.toFixed(7)}
+ else if(isL)v.coords=draft.coords;
+ else{v.lat=parseFloat($('#fLat').value);v.lng=parseFloat($('#fLng').value);if(!(Math.abs(v.lat)<=90&&Math.abs(v.lng)<=180))return toast('Latitude must be −90…90, longitude −180…180')}
+ PT[v.type]?lastPT=v.type:lastLT=v.type;
+ if(editing){Object.assign(editing,v);if(conv)delete editing.coords}else items.push({id:uid(),created:new Date().toISOString(),...v});
+ $('#fType').value='';$('#fStat').value='';
+ save();draw();dlg.close();
+ if(v.kind==='point'&&!map.getBounds().contains([v.lat,v.lng]))map.flyTo([v.lat,v.lng],Math.max(map.getZoom(),16));
+ toast(editing?'Updated':'Saved');
+});
+$('#bCoord').onclick=()=>{const c=map.getCenter();openForm({kind:'point',lat:c.lat,lng:c.lng})};
+
+/* Popup buttons */
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;
+ const p=items.find(x=>x.id===b.dataset.id);if(!p)return;
+ if(b.dataset.act==='edit'){map.closePopup();openForm(p)}
+ else if(b.dataset.act==='sel'){sel.has(p.id)?sel.delete(p.id):sel.add(p.id);map.closePopup();draw()}
+ else{const txt=p.kind==='line'?p.coords.map((c,i)=>`${i+1}\t${f6(c[0])}\t${f6(c[1])}`).join('\n'):`${f6(p.lat)}, ${f6(p.lng)}`;
+  navigator.clipboard?.writeText(txt).then(()=>toast(p.kind==='line'?`${p.coords.length} coordinates copied (paste into Excel)`:'Coordinates copied'),()=>toast('Copy failed'))}
+});
+
+/* ---------- Fit / clear / demo ---------- */
+const boundsOf=l=>L.latLngBounds(l.flatMap(p=>p.kind==='line'?p.coords:[[p.lat,p.lng]]));
+$('#bFit').onclick=()=>{const l=visible();
+ if(DB&&!l.length&&dbStats?.extent){const e=dbStats.extent;return map.fitBounds([[e[1],e[0]],[e[3],e[2]]],{padding:[20,20]})}
+ if(!l.length)return toast('Nothing to show');map.fitBounds(boundsOf(l),{padding:[40,40],maxZoom:17})};
+$('#bClear').onclick=()=>{if(!items.length)return;if(confirm(`Delete all ${items.length} items? Export first if you need a backup.`)){items=[];save();draw();toast('All cleared')}};
+function demo(){
+ const t=new Date().toISOString(),a=(name,type,lat,lng,x={})=>({id:uid(),created:t,kind:'point',name,type,status:'In service',lat,lng,fibers:'',installed:'',owner:'',note:'Demo data',...x});
+ const poles=[[47.9205,106.9105],[47.9203,106.9125],[47.9201,106.9145],[47.9199,106.9165]];
+ items.push(
+  a('C-001','Cabinet / FDH',47.9207,106.9088,{fibers:'144'}),
+  ...poles.map((p,i)=>a(`P-00${i+1}`,'Pole',p[0],p[1])),
+  a('SP-001','Splice closure',47.9199,106.9166,{fibers:'48'}),
+  a('D-001','Demarc / building entry',47.9188,106.9172),
+  a('F-001','Fault',47.9202,106.9135,{status:'Damaged',note:'Demo data: sagging span, check tension'}),
+  {id:uid(),created:t,kind:'line',name:'CBL-001',type:'Aerial fiber',status:'In service',coords:[[47.9207,106.9088],...poles],fibers:'48',installed:'',owner:'',note:'Demo data'},
+  {id:uid(),created:t,kind:'line',name:'CBL-002',type:'Drop cable',status:'Planned',coords:[[47.9199,106.9166],[47.9193,106.9168],[47.9188,106.9172]],fibers:'2',installed:'',owner:'',note:'Demo data'}
+ );
+ save();draw();$('#bFit').click();toast('Demo data loaded. Use “Clear all” to remove it.');
+}
+
+/* ---------- Export ---------- */
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+const cell=v=>{v=String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+const props=p=>({name:p.name,kind:p.kind,type:p.type,status:p.status,fibers:p.fibers,installed:p.installed,owner:p.owner,note:p.note,created:p.created,...(p.kind==='line'?{length_m:Math.round(lenOf(p.coords))}:{})});
+document.querySelectorAll('[data-exp]').forEach(b=>b.onclick=()=>{
+ if(!items.length)return toast('Nothing to export');
+ const t=b.dataset.exp,d=new Date().toISOString().slice(0,10);
+ if(t==='geojson')dl(`osp-${d}.geojson`,JSON.stringify({type:'FeatureCollection',features:items.map(p=>({type:'Feature',geometry:p.kind==='line'?{type:'LineString',coordinates:p.coords.map(c=>[c[1],c[0]])}:{type:'Point',coordinates:[p.lng,p.lat]},properties:props(p)}))},null,1),'application/geo+json');
+ else if(t==='gps'){
+  const h=['item','kind','type','status','vertex','lat','lng','alt_m','lat_dms','lng_dms','segment_m','from_start_m'],rows=[];
+  for(const p of visible()){
+   const cs=p.kind==='line'?p.coords:[[p.lat,p.lng,p.alt]];let acc=0;
+   cs.forEach((c,i)=>{const seg=i?map.distance(cs[i-1],c):0;acc+=seg;
+    rows.push([p.name,p.kind,p.type,p.status,p.kind==='line'?i+1:'',f6(c[0]),f6(c[1]),c[2]!=null&&isFinite(c[2])?(+c[2]).toFixed(1):'',dms(c[0],'N','S'),dms(c[1],'E','W'),p.kind==='line'?seg.toFixed(1):'',p.kind==='line'?acc.toFixed(1):''])});
+  }
+  dl(`osp-gps-${d}.csv`,'﻿'+[h,...rows].map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv');
+  toast(`${rows.length} GPS coordinates exported`);
+ }
+ else if(t==='kml')dl(`osp-${d}.kml`,`<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>OSP assets</name>${items.map(p=>`<Placemark><name>${esc(p.name)}</name><description>${esc([p.type,p.status,p.fibers&&p.fibers+'F',p.owner,p.note].filter(Boolean).join(' | '))}</description>${p.kind==='line'?`<LineString><coordinates>${p.coords.map(c=>`${c[1]},${c[0]},0`).join(' ')}</coordinates></LineString>`:`<Point><coordinates>${p.lng},${p.lat},0</coordinates></Point>`}</Placemark>`).join('')}</Document></kml>`,'application/vnd.google-earth.kml+xml');
+ else{const h=['name','kind','type','status','fibers','lat','lng','length_m','installed','owner','note','geometry_wkt'];
+  dl(`osp-${d}.csv`,'﻿'+[h,...items.map(p=>{const isL=p.kind==='line';return[p.name,p.kind,p.type,p.status,p.fibers,isL?'':p.lat,isL?'':p.lng,isL?Math.round(lenOf(p.coords)):'',p.installed,p.owner,p.note,isL?`LINESTRING(${p.coords.map(c=>c[1]+' '+c[0]).join(', ')})`:`POINT(${p.lng} ${p.lat})`]})].map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv')}
+ if(DB&&t!=='gps')toast(`Exported the ${items.length.toLocaleString()} items loaded on the map${searchOn?' (search results)':''}`);
+});
+
+/* ---------- Import ---------- */
+function parseCSV(t){const rows=[];let r=[],v='',q=false;t=t.replace(/^﻿/,'');for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){v+='"';i++}else q=false}else v+=c}else if(c==='"')q=true;else if(c===','){r.push(v);v=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;r.push(v);rows.push(r);r=[];v=''}else v+=c}if(v||r.length){r.push(v);rows.push(r)}return rows.filter(x=>x.some(s=>s.trim()))}
+const pick=(cat,v,def)=>Object.keys(cat).find(k=>k.toLowerCase()===String(v||'').toLowerCase())||def;
+const mk=o=>{const isL=o.kind==='line';const p={id:uid(),created:new Date().toISOString(),kind:isL?'line':'point',name:String(o.name||'').trim()||'Imported',type:pick(isL?LT:PT,o.type,isL?'Other cable':'Other'),status:pick(ST,o.status,'In service'),fibers:String(o.fibers||''),installed:String(o.installed||''),owner:String(o.owner||''),note:String(o.note||'').trim()};
+ if(isL)p.coords=o.coords.filter(c=>isFinite(c[0])&&isFinite(c[1]));else{p.lat=+o.lat;p.lng=+o.lng;if(isFinite(o.alt)&&o.alt!=='')p.alt=+o.alt}return p};
+const valid=p=>p.kind==='line'?p.coords.length>1:isFinite(p.lat)&&isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180;
+const parseC=s=>s.trim().split(/\s+/).map(x=>{const [a,b,c]=x.split(',').map(Number);return isFinite(c)&&c!==0?[b,a,c]:[b,a]}).filter(c=>isFinite(c[0])&&isFinite(c[1]));
+/* Guess the OSP type from the placemark name, folder or description (English + Mongolian keywords) */
+function guess(s,isL,closed){
+ s=s.toLowerCase();
+ if(isL){
+  if(closed&&!/cable|fib(er|re)|ofc|кабел|шилэн|duct|conduit|хоолой|drop/.test(s))return'Building / area outline';
+  if(/trench|шуудуу|траншей/.test(s))return'Trench / route (no cable)';
+  if(/track|трек|зам мөр/.test(s))return'GPS track (reference)';
+  if(/drop/.test(s))return'Drop cable';
+  if(/duct|conduit|хоолой|труба/.test(s))return'Conduit / duct';
+  if(/aerial|overhead|ohl|агаар/.test(s))return'Aerial fiber';
+  if(/underground|ugc|газар доор|кабел|cable|fib(er|re)|ofc|шилэн/.test(s))return'Underground fiber';
+  return'Other cable';
+ }
+ if(/\bpole|багана|тулгуур/.test(s))return'Pole';
+ if(/manhole|\bmh\b|худаг/.test(s))return'Manhole';
+ if(/handhole|\bhh\b/.test(s))return'Handhole';
+ if(/splice|closure|joint|\bsp\b|муфт/.test(s))return'Splice closure';
+ if(/cabinet|\bfdh\b|шкаф|кабинет/.test(s))return'Cabinet / FDH';
+ if(/\bodf\b|\bpop\b|станц/.test(s))return'ODF / POP';
+ if(/demarc|building|барилга|байр/.test(s))return'Demarc / building entry';
+ if(/fault|break|гэмтэл|тасар/.test(s))return'Fault';
+ return'Other';
+}
+$('#bImp').onclick=()=>$('#fileIn').click();
+
+/* ---------- Big-file import ----------
+   KML is read by a fast text scanner in a background worker, so the page never freezes.
+   Steps: unzip → read placemarks → build items → save (browser) or upload in batches (database). */
+const KML_PARSER=`
+function dec(s){return s.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g,'$1').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;|&#39;/g,"'").replace(/&#(\\d+);/g,(m,n)=>String.fromCharCode(+n)).replace(/&amp;/g,'&').replace(/\\s+/g,' ').trim()}
+function tag(b,t){const m=b.match(new RegExp('<'+t+'(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)</'+t+'>'));return m?dec(m[1]):''}
+function coords(s){const o=[];for(const x of s.trim().split(/\\s+/)){const v=x.split(',');const a=+v[0],b=+v[1],c=+v[2];if(isFinite(a)&&isFinite(b)&&x)o.push(isFinite(c)&&c!==0?[b,a,c]:[b,a])}return o}
+function near(a,b){const dy=(a[0]-b[0])*111320,dx=(a[1]-b[1])*111320*Math.cos(a[0]*Math.PI/180);return Math.hypot(dx,dy)<3}
+function parseKML(t,progress){
+ t=t.replace(/<(\\/?)(?!gx:)[A-Za-z_][\\w.-]*:(?=[A-Za-z])/g,'<$1');   // <kml:Placemark> → <Placemark>
+ const out=[],folders=[],re=/<(\\/?)(Folder|Document|Placemark)\\b[^>]*>/g;let m,n=0;
+ while((m=re.exec(t))){
+  if(m[2]==='Placemark'){
+   if(m[1])continue;
+   const end=t.indexOf('</Placemark>',re.lastIndex);if(end<0)break;
+   const b=t.slice(re.lastIndex,end);re.lastIndex=end+12;
+   const head=b.replace(/<ExtendedData[\\s\\S]*?<\\/ExtendedData>/,'');
+   const name=tag(head,'name'),desc=tag(head,'description');
+   const ext=[];const er=/<(Data|SimpleData)\\s+name="([^"]*)"[^>]*>([\\s\\S]*?)<\\/\\1>/g;let e;
+   while((e=er.exec(b))){const v=e[1]==='Data'?tag(e[3],'value'):dec(e[3]);if(v)ext.push(e[2]+': '+v)}
+   const folder=folders[folders.length-1]||'',note=[desc,ext.join('; ')].filter(Boolean).join(' | ').slice(0,600),hint=name+' '+folder+' '+desc;
+   const gr=/<(Point|LineString|LinearRing)\\b[^>]*>[\\s\\S]*?<coordinates>([\\s\\S]*?)<\\/coordinates>/g;let g;
+   while((g=gr.exec(b))){const c=coords(g[2]);if(!c.length)continue;
+    if(g[1]==='Point')out.push({k:'p',n:name,d:note,h:hint,c:c[0]});
+    else if(c.length>1)out.push({k:'l',n:name,d:note,h:hint,c,cl:c.length>3&&near(c[0],c[c.length-1])})}
+   const tr=b.match(/<gx:Track\\b[\\s\\S]*?<\\/gx:Track>/g)||[];
+   for(const x of tr){const c=[];const cr=/<gx:coord>([^<]*)<\\/gx:coord>/g;let q;while((q=cr.exec(x))){const v=q[1].trim().split(/\\s+/).map(Number);if(isFinite(v[0])&&isFinite(v[1]))c.push([v[1],v[0]])}
+    if(c.length>1)out.push({k:'l',n:name,d:note,h:hint+' track',c,cl:false})}
+   if(++n%4000===0&&progress)progress(re.lastIndex/t.length,n);
+  }else if(m[1])folders.pop();
+  else{const i=re.lastIndex,nm=t.indexOf('<name',i),nx=t.slice(i).search(/<(Folder|Placemark|Document)\\b/);
+   folders.push(nm>=0&&(nx<0||nm<i+nx)?tag(t.slice(nm,t.indexOf('</name>',nm)+7),'name'):(folders[folders.length-1]||''))}
+ }
+ return out;
+}`;
+function parseKMLAsync(text,onProgress){
+ return new Promise((res,rej)=>{
+  let w;
+  try{w=new Worker(URL.createObjectURL(new Blob([KML_PARSER+';onmessage=e=>{try{postMessage({done:parseKML(e.data,(f,n)=>postMessage({f,n}))})}catch(x){postMessage({err:String(x)})}}'],{type:'text/javascript'})))}
+  catch(e){ /* no workers (rare): parse on the page */
+   try{res((new Function(KML_PARSER+';return parseKML'))()(text,onProgress))}catch(x){rej(x)}return}
+  w.onmessage=e=>{const d=e.data;if(d.done){w.terminate();res(d.done)}else if(d.err){w.terminate();rej(new Error(d.err))}else onProgress(d.f,d.n)};
+  w.onerror=e=>{w.terminate();e.preventDefault?.();   // worker blocked: parse on the page instead
+   try{res((new Function(KML_PARSER+';return parseKML'))()(text,onProgress))}catch(x){rej(x)}};
+  w.postMessage(text);
+ });
+}
+/* Progress window */
+const prog={ctl:null,failed:false,
+ open(title){this.ctl={cancel:false};this.failed=false;$('#prog').classList.remove('fail');$('#pErr').hidden=true;$('#pCopy').hidden=true;$('#pX').textContent='Cancel';
+  $('#pT').textContent=title;this.set(0,'Starting…');$('#prog').showModal();return this.ctl},
+ set(f,txt){$('#pBar').style.width=Math.round(Math.max(0,Math.min(1,f))*100)+'%';$('#pTxt').textContent=txt},
+ /* Keep the window open with the reason and technical details until the user closes it */
+ fail(msg,details){this.failed=true;$('#prog').classList.add('fail');$('#pTxt').textContent=msg;$('#pErr').textContent=details;$('#pErr').hidden=false;$('#pCopy').hidden=false;$('#pX').textContent='Close';if(!$('#prog').open)$('#prog').showModal()},
+ close(){$('#prog').open&&$('#prog').close()}};
+$('#pX').onclick=()=>{if(prog.failed)return prog.close();if(prog.ctl)prog.ctl.cancel=true;$('#pTxt').textContent='Stopping…'};
+$('#pCopy').onclick=()=>navigator.clipboard?.writeText($('#pTxt').textContent+'\n\n'+$('#pErr').textContent).then(()=>toast('Details copied'),()=>toast('Copy failed: select the text instead'));
+/* Plain-language explanation for common errors */
+function explain(m){
+ if(/row-level security|42501|permission denied/i.test(m))return 'The database refused the data: your sign-in email is not in the approved list. In Supabase → Table Editor → osp_users, check the email matches exactly.';
+ if(/JWT|expired|not authenticated|401/i.test(m))return 'Your sign-in has expired. Log out, sign in again, then import again.';
+ if(/Failed to fetch|NetworkError|network|ECONN|load failed/i.test(m))return 'The internet connection dropped. Check the connection and import the same file again: finished items are skipped.';
+ if(/end of central directory|Corrupted zip|is this a zip|Invalid|zip/i.test(m))return 'This file is not a readable KMZ (zip). Open it in Google Earth and use File → Save Place As… → KMZ (or KML), then import that file.';
+ if(/No \.kml inside/i.test(m))return 'The KMZ does not contain a .kml map file. Re-save it from Google Earth.';
+ if(/only links/i.test(m))return m;
+ if(/No valid assets|No placemarks/i.test(m))return 'No points or lines were found in the file. It may contain only polygons with holes, images, or 3D models.';
+ if(/memory|allocation|Array buffer/i.test(m))return 'The browser ran out of memory. Close other tabs and try again, or split the file in Google Earth.';
+ if(/timeout|57014/i.test(m))return 'The database took too long. Import the same file again: finished items are skipped.';
+ if(/osp_items|does not exist|42P01|PGRST/i.test(m))return 'The database is not set up completely. Run supabase-setup.sql again in Supabase SQL Editor.';
+ return 'Something unexpected went wrong. Copy the details below and send them to whoever maintains this app.';
+}
+$('#prog').addEventListener('cancel',e=>{e.preventDefault();$('#pX').click()});
+const tick=()=>new Promise(r=>setTimeout(r,0));
+
+$('#fileIn').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;e.target.value='';
+ if(DB&&!session)return toast('Sign in first');
+ const ctl=prog.open(`Importing ${f.name}`),mb=(f.size/1048576).toFixed(1);
+ let add=[],stage='opening file';const info={file:f.name,size_mb:mb};
+ try{
+  let t;
+  if(/\.kmz$/i.test(f.name)){
+   stage='unzipping';
+   if(!window.JSZip)throw new Error('Zip library did not load (check the internet connection, then refresh the page)');
+   prog.set(.02,`Unzipping ${mb} MB…`);
+   const z=await JSZip.loadAsync(f);
+   const entries=Object.values(z.files).filter(x=>!x.dir);
+   info.zip_contents=entries.slice(0,15).map(x=>x.name).join(', ')+(entries.length>15?` … (+${entries.length-15} more)`:'');
+   const kmls=entries.filter(x=>/\.kml$/i.test(x.name));
+   if(!kmls.length)throw new Error('No .kml inside the KMZ');
+   t='';
+   for(const k of kmls){
+    const bytes=await k.async('uint8array',m=>prog.set(.02+m.percent/100*.13,`Unzipping… ${Math.round(m.percent)}%`));
+    const head=new TextDecoder('ascii').decode(bytes.subarray(0,200)),enc=(head.match(/encoding=["']([\w-]+)["']/i)||[])[1]||'utf-8';
+    let dec;try{dec=new TextDecoder(enc)}catch(x){dec=new TextDecoder('utf-8')}
+    info.encoding=enc;t+=dec.decode(bytes);
+   }
+  }else{stage='reading file';prog.set(.05,`Reading ${mb} MB…`);t=await f.text()}
+  info.text_mb=(t.length/1048576).toFixed(1);
+  if(ctl.cancel)throw new Error('Cancelled');
+  if(/<(\w+:)?kml/i.test(t)){
+   stage='reading placemarks';
+   if(!/<(\w+:)?Placemark/i.test(t)&&/<(\w+:)?NetworkLink/i.test(t))throw new Error('This KMZ has only links to other online files, not the map data itself. In Google Earth, open it, right-click the folder → Save Place As… to save the real data, then import that file.');
+   prog.set(.15,`Reading placemarks (${(t.length/1048576).toFixed(0)} MB of KML)…`);
+   const raw=await parseKMLAsync(t,(fr,n)=>prog.set(.15+fr*.25,`Reading placemarks… ${n.toLocaleString()}`));t=null;
+   info.points_and_lines_found=raw.length;stage='preparing items';
+   for(let i=0;i<raw.length;i++){const r=raw[i];
+    add.push(r.k==='l'?mk({kind:'line',name:r.n,note:r.d,type:guess(r.h,true,r.cl),coords:r.c}):mk({name:r.n,note:r.d,type:guess(r.h,false),lat:r.c[0],lng:r.c[1],alt:r.c[2]}));
+    if(i%5000===4999){prog.set(.4+i/raw.length*.1,`Preparing ${i.toLocaleString()} / ${raw.length.toLocaleString()}`);await tick();if(ctl.cancel)throw new Error('Cancelled')}}
+  }
+  else if(/^\s*[{[]/.test(t)){const j=JSON.parse(t);
+   for(const ft of j.features||(j.type==='Feature'?[j]:[])){const g=ft.geometry,pr=ft.properties||{};
+    if(g?.type==='Point')add.push(mk({...pr,kind:'point',note:pr.note||pr.description,lat:g.coordinates[1],lng:g.coordinates[0]}));
+    else if(g?.type==='LineString')add.push(mk({...pr,kind:'line',note:pr.note||pr.description,coords:g.coordinates.map(c=>[c[1],c[0]])}));
+    else if(g?.type==='MultiLineString')for(const ls of g.coordinates)add.push(mk({...pr,kind:'line',note:pr.note||pr.description,coords:ls.map(c=>[c[1],c[0]])}));
+    else if(g?.type==='Polygon')add.push(mk({type:'Building / area outline',...pr,kind:'line',note:pr.note||pr.description,coords:g.coordinates[0].map(c=>[c[1],c[0]])}))}}
+  else{const rows=parseCSV(t),h=rows.shift().map(s=>s.trim().toLowerCase()),ix=(...n)=>h.findIndex(x=>n.includes(x)),g=(r,i)=>i<0?'':r[i];
+   const I={la:ix('lat','latitude'),lo:ix('lng','lon','long','longitude'),n:ix('name','id','title'),t:ix('type','category'),s:ix('status'),f:ix('fibers','fiber count','capacity'),d:ix('installed','install date'),o:ix('owner'),no:ix('note','notes','description'),k:ix('kind'),w:ix('geometry_wkt','wkt')};
+   for(const r of rows){const base={name:g(r,I.n),type:g(r,I.t),status:g(r,I.s),fibers:g(r,I.f),installed:g(r,I.d),owner:g(r,I.o),note:g(r,I.no)};
+    const w=g(r,I.w).match(/LINESTRING\s*\(([^)]*)\)/i);
+    if(w)add.push(mk({...base,kind:'line',coords:w[1].split(',').map(s=>{const [x,y]=s.trim().split(/\s+/).map(Number);return[y,x]})}));
+    else add.push(mk({...base,lat:parseFloat(g(r,I.la)),lng:parseFloat(g(r,I.lo))}))}}
+  const before=add.length;add=add.filter(valid);info.valid_items=add.length+' of '+before;
+  if(!add.length)throw new Error('No valid assets found in the file');
+  /* Same name + same geometry → same ID, so importing a file twice doesn't create duplicates */
+  const uniq=new Map();for(const p of add){p.id='k'+hash(p.kind+'|'+p.name+'|'+ewkt(p));uniq.set(p.id,p)}
+  add=[...uniq.values()];
+  const bounds=boundsOf(add);
+  if(DB){
+   stage='uploading';
+   await queue.catch(()=>{});
+   const t0=Date.now();
+   await pushRows(add.map(toRow),[],(n,tot)=>{const s=(Date.now()-t0)/1000,left=n?Math.round(s/n*(tot-n)):0;
+    prog.set(.5+n/tot*.5,`Uploading ${n.toLocaleString()} / ${tot.toLocaleString()}`+(n&&left>5?` · about ${left>90?Math.round(left/60)+' min':left+' s'} left`:''))},true,ctl);
+   prog.close();await loadStats();map.fitBounds(bounds,{padding:[40,40]});setTimeout(loadView,400);
+   toast(`Uploaded ${add.length.toLocaleString()} items. Any already in the database were kept as they were.`);
+  }else{
+   prog.set(.9,'Saving in this browser…');
+   const have=new Set(items.map(p=>p.id)),n=add.filter(p=>!have.has(p.id));
+   for(const p of n)items.push(p);
+   await saveNow();prog.close();map.fitBounds(bounds,{padding:[40,40]});draw();
+   toast(`Imported ${n.length.toLocaleString()} items`+(n.length<add.length?` · ${(add.length-n.length).toLocaleString()} already here, skipped`:'')+(items.length>50000?'. That is a lot for one browser: the database mode is recommended.':''));
+  }
+ }catch(err){
+  const m=err?.message||String(err);
+  if(m==='Cancelled'){prog.close();toast(DB?'Import stopped. Import the same file again to continue; finished items are skipped.':'Import cancelled',5000)}
+  else{
+   if(DB)setSync('Upload stopped',true);
+   const det=[`Stopped while: ${stage}`,`Error: ${err?.name&&err.name!=='Error'?err.name+': ':''}${m}`,err?.code?`Code: ${err.code}`:'',err?.details?`Details: ${err.details}`:'',
+    ...Object.entries(info).map(([k,v])=>`${k.replace(/_/g,' ')}: ${v}`),`Mode: ${DB?'database':'browser only'}`,`Browser: ${navigator.userAgent}`].filter(Boolean).join('\n');
+   prog.fail(explain(m+' '+(err?.code||'')),det);
+  }
+  if(DB)loadStats();
+ }
+};
+/* Short stable hash (cyrb53) for import IDs */
+function hash(s){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}
+ h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+ return(4294967296*(2097151&h2)+(h1>>>0)).toString(36)}
+
+/* Login form */
+$('#login').addEventListener('cancel',e=>e.preventDefault());
+$('#lform').addEventListener('submit',async e=>{
+ e.preventDefault();$('#lErr').textContent='';$('#lGo').disabled=true;
+ const {error}=await DB.auth.signInWithPassword({email:$('#lEmail').value.trim(),password:$('#lPass').value});
+ $('#lGo').disabled=false;
+ if(error)$('#lErr').textContent=error.message==='Invalid login credentials'?'Wrong email or password.':error.message;
+ else{$('#lPass').value='';$('#login').close()}
+});
+$('#bUser').onclick=()=>{if(confirm('Log out?'))DB.auth.signOut()};
+$('#dlg').addEventListener('close',()=>{if(pendingReload){pendingReload=false;loadView()}});
+
+if(DB)startDB();
+else{
+ if(SUPABASE_URL)toast('Database library did not load. Working in this browser only.');
+ setSync('Loading…');
+ idb.get('items').then(v=>{if(Array.isArray(v))items=v;else if(items.length)saveNow()},()=>toast('Browser storage is not available. Data will not be kept.'))
+  .finally(()=>{setSync(items.length?'Saved in this browser':'Browser only');draw();if(items.length&&!savedView)$('#bFit').click()});
+}
+}
+</script>
+</body>
+</html>

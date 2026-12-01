@@ -16,6 +16,7 @@
 :root{--bg:#e9eaec;--card:#fff;--ink:#141517;--mute:#5f6368;--line:#d5d7db;--acc:#ff4f00}
 @media (prefers-color-scheme:dark){:root{--bg:#141517;--card:#1d1f22;--ink:#eceef1;--mute:#9aa0a6;--line:#30333a}}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{font:15px/1.45 Geist,system-ui,sans-serif;background:var(--bg);color:var(--ink);display:grid;grid-template-rows:auto 1fr;overflow:hidden}
 .mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:13px}
@@ -46,7 +47,7 @@ input,select,textarea{font:inherit;font-size:16px;padding:8px 10px;border-radius
 .row select{font-size:14px}
 #stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #stats div{background:var(--bg);border-radius:10px;padding:8px 10px}
-#stats b{display:block;font-size:20px;font-weight:600;line-height:1.1;white-space:nowrap}
+#stats b{display:block;font-size:clamp(15px,1.5vw,20px);font-weight:600;line-height:1.1;white-space:nowrap}
 #stats small{font-size:12px;color:var(--mute)}
 #count{font-size:12px;color:var(--mute)}
 #list{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
@@ -93,6 +94,9 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 #dms,#fLen{font-size:12px;color:var(--mute);margin-top:-6px}
 .sync{font-size:12px;font-weight:400;color:var(--mute);padding:3px 9px;border-radius:999px;background:var(--bg);white-space:nowrap}
 .sync.bad{color:#fff;background:#d32f2f}
+.sync.ok{color:#fff;background:#2e7d32}
+.mig{background:color-mix(in srgb,#2e7d32 10%,var(--card))}
+.mig p{margin:0;font-size:14px}
 .sync[hidden]{display:none}
 .lnote{margin:0;color:var(--mute);font-size:14px}
 .err{color:#d32f2f;font-size:13px;min-height:1em}
@@ -136,6 +140,10 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
  <aside>
   <div class="sec">
    <div class="gps"><div id="gps">GPS off. Tap “My location”.</div><button id="bHere" class="pri" disabled>Asset here</button></div>
+  </div>
+  <div class="sec mig" id="mig" hidden>
+   <p id="migTxt"></p>
+   <div class="row"><button id="bMig" class="pri">Upload to database</button><button id="bMigX">Not now</button></div>
   </div>
   <div class="sec">
    <div id="stats"></div>
@@ -215,6 +223,8 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
+<!-- Your database settings live in config.js (next to this file), so app updates never erase them -->
+<script src="config.js"></script>
 <script>
 {
 /* ---------- Catalog ---------- */
@@ -235,14 +245,16 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const opts=(o,all)=>(all?`<option value="">${all}</option>`:'')+o.map(k=>`<option>${esc(k)}</option>`).join('');
 
 /* =====================================================================
-   DATABASE SETTINGS: Supabase → Project Settings → API
-   Paste your Project URL and the "anon public" key. Leave both empty to
-   keep data only in this browser (small data, single device).
+   DATABASE SETTINGS are read from config.js (same folder as this file):
+     window.OSP_CONFIG = { url: 'https://xxxx.supabase.co', key: 'sb_publishable_...' };
+   Without config.js the app keeps data only in this browser.
    ===================================================================== */
-const SUPABASE_URL='';
-const SUPABASE_ANON_KEY='';
+const CFG=window.OSP_CONFIG||{};
+const SUPABASE_URL=String(CFG.url||'').trim().replace(/\/+$/,'');
+const SUPABASE_ANON_KEY=String(CFG.key||'').trim();
 
-const DB=SUPABASE_URL&&SUPABASE_ANON_KEY&&window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
+const CFG_OK=/^https:\/\/[\w.-]+$/.test(SUPABASE_URL)&&SUPABASE_ANON_KEY.length>20&&!/PASTE_/.test(SUPABASE_ANON_KEY);
+let DB=null;try{if(CFG_OK&&window.supabase)DB=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY)}catch(e){console.error(e)}
 const MINZ=14;          // database mode: load assets at this zoom or closer
 const VIEW_LIMIT=8000;  // most items loaded for one map view
 const LIST_MAX=400;     // most rows drawn in the side list
@@ -309,7 +321,7 @@ function save(){
   setSync('Not saved',true);toast('Save failed: '+(e.message||e)+'. It will retry on your next change.');
  });
 }
-function setSync(t,bad){const el=$('#sync');el.textContent=t;el.classList.toggle('bad',!!bad);el.hidden=!t}
+function setSync(t,bad){const el=$('#sync');if(!t&&DB)t=session?'Database':'Database · not signed in';el.textContent=t;el.classList.toggle('bad',!!bad);el.classList.toggle('ok',!bad&&/^Database|^Saved$/.test(t));el.hidden=!t}
 async function loadStats(){if(!DB||!session)return;const {data,error}=await DB.rpc('osp_stats');if(!error){dbStats=data;drawList()}}
 let viewAbort=null;
 async function loadView(){
@@ -343,9 +355,9 @@ async function startDB(){
  $('#bClear').hidden=true;setSync('Connecting…');
  const {data}=await DB.auth.getSession();session=data.session;setSync('');
  DB.auth.onAuthStateChange((ev,s)=>{const was=!!session;session=s;updAuth();
-  if(s&&!was){loadStats();loadView()}
+  if(s&&!was){loadStats();loadView();checkLocal()}
   if(!s&&was){setItems([]);dbStats=null;draw()}});
- updAuth();if(session){await loadStats();loadView()}else draw();
+ updAuth();if(session){await loadStats();loadView();checkLocal()}else draw();
 }
 const sel=new Set();
 let mode='view',me=null,meAccV=0,meDot=null,meAcc=null,watchId=null,lastL=0,editing=null,draft=null,lastPT='Pole',lastLT='Aerial fiber';
@@ -865,12 +877,44 @@ $('#lform').addEventListener('submit',async e=>{
 $('#bUser').onclick=()=>{if(confirm('Log out?'))DB.auth.signOut()};
 $('#dlg').addEventListener('close',()=>{if(pendingReload){pendingReload=false;loadView()}});
 
+/* Items that were saved in this browser before the database was connected */
+let localPending=null;
+async function checkLocal(){
+ try{const v=await idb.get('items');
+  if(Array.isArray(v)&&v.length){localPending=v.filter(valid);$('#migTxt').innerHTML=`<b>${localPending.length.toLocaleString()} items</b> are saved only in this browser (imported before the database was connected). Upload them so they are safe and visible everywhere.`;$('#mig').hidden=false}
+ }catch(e){}
+}
+$('#bMigX').onclick=()=>{$('#mig').hidden=true};
+$('#bMig').onclick=async()=>{
+ const list=localPending;if(!list?.length)return;
+ const ctl=prog.open(`Uploading ${list.length.toLocaleString()} items from this browser`),t0=Date.now();
+ try{
+  await queue.catch(()=>{});
+  await pushRows(list.map(toRow),[],(n,tot)=>{const s=(Date.now()-t0)/1000,left=n?Math.round(s/n*(tot-n)):0;
+   prog.set(n/tot,`Uploading ${n.toLocaleString()} / ${tot.toLocaleString()}`+(n&&left>5?` · about ${left>90?Math.round(left/60)+' min':left+' s'} left`:''))},true,ctl);
+  prog.close();$('#mig').hidden=true;await loadStats();loadView();
+  if(confirm(`All ${list.length.toLocaleString()} items are now in the database. Remove the extra copy saved in this browser?`)){await idb.set('items',[]);localPending=null}
+  toast('Browser data uploaded to the database');
+ }catch(err){
+  const m=err?.message||String(err);
+  if(m==='Cancelled'){prog.close();toast('Stopped. Click “Upload to database” again to continue; finished items are skipped.',6000)}
+  else prog.fail(explain(m+' '+(err?.code||'')),[`Stopped while: uploading browser data`,`Error: ${m}`,err?.code?`Code: ${err.code}`:'',err?.details?`Details: ${err.details}`:'',`Browser: ${navigator.userAgent}`].filter(Boolean).join('\n'));
+  loadStats();
+ }
+};
+
 if(DB)startDB();
 else{
- if(SUPABASE_URL)toast('Database library did not load. Working in this browser only.');
  setSync('Loading…');
  idb.get('items').then(v=>{if(Array.isArray(v))items=v;else if(items.length)saveNow()},()=>toast('Browser storage is not available. Data will not be kept.'))
-  .finally(()=>{setSync(items.length?'Saved in this browser':'Browser only');draw();if(items.length&&!savedView)$('#bFit').click()});
+  .finally(()=>{
+   draw();if(items.length&&!savedView)$('#bFit').click();
+   /* Say clearly why the database is not used */
+   if(!window.OSP_CONFIG)setSync('Browser only · config.js not found',true);
+   else if(!CFG_OK)setSync('Browser only · URL or key not filled in config.js',true);
+   else if(!window.supabase)setSync('Browser only · database library did not load',true);
+   else setSync(items.length?'Saved in this browser':'Browser only');
+  });
 }
 }
 </script>
